@@ -16,7 +16,16 @@ void *gl_raw(const char *n){ static void *(*gp)(const char*); if(!gp) gp=SDLF(vo
 W3D(glTexSubImage3D) W3D(glCompressedTexSubImage3D) W3D(glTexSubImage3DEXT) W3D(glCompressedTexSubImage3DARB)
 #define WBL(n) static void w_##n(int a,int b,int c,int d,int e,int f,int g,int h,uint64_t s){ static void (*o)(int,int,int,int,int,int,int,int,int,int); if(!o) o=gl_raw(#n); o(a,b,c,d,e,f,g,h,LO(s),HI(s)); }
 WBL(glBlitFramebuffer) WBL(glBlitFramebufferEXT)
-static const struct { const char *n; void *p; } glw[]={{"glTexSubImage3D",w_glTexSubImage3D},{"glCompressedTexSubImage3D",w_glCompressedTexSubImage3D},{"glTexSubImage3DEXT",w_glTexSubImage3DEXT},{"glCompressedTexSubImage3DARB",w_glCompressedTexSubImage3DARB},{"glBlitFramebuffer",w_glBlitFramebuffer},{"glBlitFramebufferEXT",w_glBlitFramebufferEXT},{0,0}};
+/* The game's shaders for everything that moves give the distance for the mist as a negative number (the view looks along -z).
+   Apple's driver ignores the sign; Mesa takes it as "in front of the mist", so people, monsters and lanterns stood out of it.
+   They also place an object with a single bone twice as far out as it is; the developers corrected that in one shader, and here
+   the others get the same formula. The shaders for shadows and for outlines behind walls keep their text. */
+static unsigned fogged; unsigned tl_fogged(void){ return fogged; }
+static void shsrc(const char *fn,unsigned sh,int n,const char *const*s,const int *len){ void (*o)(unsigned,int,const char*const*,const int*)=gl_raw(fn); static const char a[]="gl_FogFragCoord = fogPos.z",b[]="gl_FogFragCoord =-fogPos.z";
+    if(n==1&&s&&s[0]&&!getenv("TL2_NOHOOKS")){ size_t l=len&&len[0]>=0?(size_t)len[0]:strlen(s[0]); char *c=malloc(l+1); memcpy(c,s[0],l); c[l]=0; char *p=strstr(c,a); if(p&&!strstr(c,"Caster")&&!strstr(c,"Behind")){ memcpy(p,b,sizeof b-1); if((p=strstr(c,"(gl_ModelViewMatrix * blendPos)"))&&strstr(c,"uniform mat4 viewMatrix;")) memcpy(p,"(viewMatrix         * blendPos)",31); if(!fogged++) fprintf(stderr,"mist: corrected for things that move\n"); const char *q=c; int ll=l; o(sh,1,&q,&ll); free(c); return; } free(c); }
+    o(sh,n,s,len); }
+static void w_glShaderSource(unsigned a,int n,const char*const*s,const int*l){ shsrc("glShaderSource",a,n,s,l); } static void w_glShaderSourceARB(unsigned a,int n,const char*const*s,const int*l){ shsrc("glShaderSourceARB",a,n,s,l); }
+static const struct { const char *n; void *p; } glw[]={{"glShaderSource",w_glShaderSource},{"glShaderSourceARB",w_glShaderSourceARB},{"glTexSubImage3D",w_glTexSubImage3D},{"glCompressedTexSubImage3D",w_glCompressedTexSubImage3D},{"glTexSubImage3DEXT",w_glTexSubImage3DEXT},{"glCompressedTexSubImage3DARB",w_glCompressedTexSubImage3DARB},{"glBlitFramebuffer",w_glBlitFramebuffer},{"glBlitFramebufferEXT",w_glBlitFramebufferEXT},{0,0}};
 static int glu2d(int t,int c,int w,int h,int f,int ty,const void*d){ ((void(*)(int,int,int))gl_raw("glTexParameteri"))(t,0x8191,1); ((void(*)(int,int,int,int,int,int,int,int,const void*))gl_raw("glTexImage2D"))(t,0,c,w,h,0,f,ty,d); return 0; }
 static int glu1d(int t,int c,int w,int f,int ty,const void*d){ ((void(*)(int,int,int))gl_raw("glTexParameteri"))(t,0x8191,1); ((void(*)(int,int,int,int,int,int,int,const void*))gl_raw("glTexImage1D"))(t,0,c,w,0,f,ty,d); return 0; }
 static const char *gluErr(unsigned e){ return "OpenGL error"; }

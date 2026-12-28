@@ -70,6 +70,10 @@ pip install --user --break-system-packages ziglang==0.17.1
 | `cxx/` | Settings for building LLVM's C++ library the way Apple does |
 | `tests/` | Small Mac programs that check the pieces without the game |
 
+**Mist.** The game's shaders for people, monsters, lanterns and swaying trees give the distance for the mist as a negative number.
+Mesa then draws no mist on them, so they stood out dark and sharp in misty places. The text of those shaders is corrected as it is loaded (`src/media.c`,
+`tests/fog.cpp`).
+
 **Smoothing.** While a side panel slides, the game rebuilt its full-size drawing surfaces again and again; now it does so once, when
 the panel stops, and surfaces of a size used before are kept and reused. Opening the inventory no longer rebuilds the hero's
 looks when nothing changed, pictures are decoded once, and data files are unpacked with libdeflate if it is installed

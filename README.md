@@ -65,9 +65,15 @@ pip install --user --break-system-packages ziglang==0.17.1
 | `src/media.c`, `audio.c` | SDL, OpenGL and Apple's sound output |
 | `src/steam.c` | The part of Valve's library the game links to, connected to the ARM Linux Steam |
 | `src/asm.S` | Differences in how Apple and Linux pass arguments |
+| `src/hooks.c`, `glpool.c` | Makes the game smoother: see below |
 | `src/prof.c` | The profiler |
 | `cxx/` | Settings for building LLVM's C++ library the way Apple does |
 | `tests/` | Small Mac programs that check the pieces without the game |
+
+**Smoothing.** While a side panel slides, the game rebuilt its full-size drawing surfaces again and again; now it does so once, when
+the panel stops, and surfaces of a size used before are kept and reused. Opening the inventory no longer rebuilds the hero's
+looks when nothing changed, pictures are decoded once, and data files are unpacked with libdeflate if it is installed
+(`sudo apt install libdeflate0`). `TL2_NOHOOKS=1 ./play.sh` runs the game without any of this.
 
 One function of the game is switched off: the one that plays story videos with Apple's player. The game then uses its other,
 built-in player.

@@ -1,0 +1,71 @@
+/* Replaces a few functions inside the game to make it smoother. Every one can call the original.
+   TL2_NOHOOKS=1 runs the game exactly as it came. The offsets are for build 1.27.0.1 only, which is checked first. */
+#define _GNU_SOURCE
+#include "macho.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <pthread.h>
+#include <sys/mman.h>
+#define AT(p,o,t) (*(t*)((char*)(p)+(o)))
+static double now(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec+t.tv_nsec/1e9; }
+static uint8_t *G;                                                  /* where the game is in memory */
+/* ---- patching: jump to ours; the first four instructions move to a piece of code that continues the original ---- */
+static uint32_t *pool; static int used;
+static int movable(uint32_t w){ return !((w&0x1f000000)==0x10000000||(w&0x7c000000)==0x14000000||(w&0x7e000000)==0x34000000||(w&0x7e000000)==0x36000000||(w&0xff000010)==0x54000000||(w&0x3b000000)==0x18000000||(w&0xfe000000)==0xd6000000); }
+int tl_hook(void *f, void *mine, void **orig){
+    uint32_t *p=f; if(!pool){ pool=mmap(0,65536,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0); if(pool==MAP_FAILED){ pool=0; return 0; } }
+    for(int i=0;i<4;i++) if(!movable(p[i])) return 0;
+    uint32_t *t=pool+used; used+=8; memcpy(t,p,16); t[4]=0x58000051; /* ldr x17,+8 */ t[5]=0xd61f0220; /* br x17 */ *(uint64_t*)(t+6)=(uint64_t)(p+4); __builtin___clear_cache((char*)t,(char*)(t+8)); if(orig) *orig=t;
+    uintptr_t a=(uintptr_t)p&~0x3fffull; size_t n=(uintptr_t)p+16>a+0x4000?0x8000:0x4000; if(mprotect((void*)a,n,PROT_READ|PROT_WRITE)) return 0;
+    p[0]=0x58000051; p[1]=0xd61f0220; *(uint64_t*)(p+2)=(uint64_t)mine; mprotect((void*)a,n,PROT_READ|PROT_EXEC); __builtin___clear_cache((char*)p,(char*)(p+4)); return 1; }
+/* ---- 1. the scene's drawing surfaces are rebuilt once, when a side panel has stopped moving ---- */
+#define REST 0.06
+#define LONGEST 0.7
+static int (*vp_w)(void*),(*vp_h)(void*); static void (*o_scale)(void*); static uint32_t deferred,rebuilt;
+static void h_scale(uint8_t *g){ static int pw,ph; static double since,began; void *vp=AT(g,0x80,void*);
+    if(vp&&AT(g,0x46a,uint8_t)){ int w=vp_w(vp),h=vp_h(vp); if(w!=AT(g,0x474,int)||h!=AT(g,0x478,int)){ double t=now(); if(w!=pw||h!=ph){ pw=w; ph=h; since=t; if(!began) began=t; } if(t-since<REST&&t-began<LONGEST){ deferred++; return; } rebuilt++; } }
+    began=0; o_scale(g); }
+static void (*o_enable)(void*,void*,void*,int);
+static void h_enable(void *m,void *vp,void *name,int on){ uintptr_t ra=(uintptr_t)__builtin_return_address(0)&0xffffffffffffull, f=(uintptr_t)G+0x15ab9c4;
+    if(ra>f&&ra<f+0x280){ static int pw,ph,skip; static double since,began; if(!on){ int w=vp_w(vp),h=vp_h(vp); double t=now(); if(w!=pw||h!=ph){ pw=w; ph=h; since=t; if(!began) began=t; } skip=t-since<REST&&t-began<LONGEST; if(!skip) began=0; }
+        if(skip){ AT(G,0x6d7338c,uint8_t)=1; /* still to do */ return; } }
+    o_enable(m,vp,name,on); }
+/* ---- 2. opening the inventory does not rebuild the hero's looks unless something changed ---- */
+typedef struct { void *ward,*inv; void *slot[40]; int n,helm,set; } Sig; static Sig sigs[8]; static int sn; static uint32_t kept,ward_runs; static __thread int from_panel;
+static void *(*g_client)(void),*(*g_settings)(void); static int (*g_flag)(void*,int),(*g_int)(void*,unsigned);
+static void sig_make(Sig *s,void *w,uint8_t *inv){ memset(s,0,sizeof *s); s->ward=w; s->inv=inv; s->n=inv?AT(inv,0x48,int):0; uint32_t c=inv?AT(inv,0x4c,uint32_t):0; uint8_t **a=inv?AT(inv,0x40,uint8_t**):0; for(int i=0;i<s->n&&i<40;i++){ uint8_t *e=a[c>(uint32_t)i?i:0]; s->slot[i]=e?AT(e,0x68,void*):0; }
+    void *cl=g_client(),*st=g_settings(); s->helm=cl?g_flag(cl,0x20)&1:0; s->set=st?g_int(st,AT(G,0x7a895ac,uint32_t)):0; }
+static void (*o_ward)(void*,void*,int);
+static void h_ward(void *w,void *inv,int force){ o_ward(w,inv,force); ward_runs++; Sig *s=0; for(int i=0;i<8;i++) if(sigs[i].ward==w) s=&sigs[i]; if(!s) s=&sigs[sn++&7]; if(force&&inv&&AT(inv,0x48,int)<=40) sig_make(s,w,inv); else memset(s,0,sizeof *s); }
+static void (*o_uw)(uint8_t*,int);
+static void h_uw(uint8_t *c,int force){ if(from_panel){ void *w=AT(c,0x7e8,void*); uint8_t *inv=AT(c,0x768,uint8_t*); if(w&&inv&&AT(inv,0x48,int)<=40) for(int i=0;i<8;i++) if(sigs[i].ward==w){ Sig s; sig_make(&s,w,inv); if(!memcmp(&s,&sigs[i],sizeof s)){ kept++; return; } } } o_uw(c,force); }
+static void (*o_inv)(void*,int,void*); static void h_inv(void *a,int e,void *o){ from_panel++; o_inv(a,e,o); from_panel--; }
+/* ---- 3. PNG pictures are decoded once and copied afterwards ---- */
+typedef struct { uint64_t h; uint32_t n; int fl; void *d; size_t sz; uint32_t use; } Pic; static Pic pics[256]; static size_t pictot; static uint32_t picuse,pichit; static pthread_mutex_t pl=PTHREAD_MUTEX_INITIALIZER;
+static void *(*fi_clone)(void*); static void (*fi_unload)(void*); static int (*fi_acq)(void*,uint8_t**,uint32_t*); static long (*fi_tell)(void*); static unsigned (*fi_size)(void*); static void *(*o_load)(int,void*,int);
+static uint64_t hash(const uint8_t *p,size_t n){ uint64_t h=0x9e3779b97f4a7c15ull^n,k; for(;n>=8;p+=8,n-=8){ memcpy(&k,p,8); h=(h^k)*0xff51afd7ed558ccdull; h^=h>>32; } k=0; memcpy(&k,p,n); h=(h^k)*0xc4ceb9fe1a85ec53ull; return h^h>>29; }
+#define PICMAX (96u<<20)
+static void *h_load(int fif,void *m,int fl){ uint8_t *p=0; uint32_t n=0; if(fif!=13||!fi_size||!fi_tell||!fi_acq||!fi_clone||!fi_unload||fi_tell(m)||!fi_acq(m,&p,&n)||n<64) return o_load(fif,m,fl); uint64_t h=hash(p,n);
+    pthread_mutex_lock(&pl); for(int i=0;i<256;i++) if(pics[i].d&&pics[i].h==h&&pics[i].n==n&&pics[i].fl==fl){ pics[i].use=++picuse; pichit++; void *c=fi_clone(pics[i].d); pthread_mutex_unlock(&pl); return c; } pthread_mutex_unlock(&pl);
+    void *d=o_load(fif,m,fl); if(!d) return d; size_t sz=fi_size(d); if(sz<16384||sz>PICMAX/4) return d; void *c=fi_clone(d); if(!c) return d;
+    pthread_mutex_lock(&pl); for(;;){ int f=-1,old=-1; for(int i=0;i<256;i++){ if(!pics[i].d) f=i; else if(old<0||pics[i].use<pics[old].use) old=i; } if(f>=0&&pictot+sz<=PICMAX){ pics[f]=(Pic){h,n,fl,c,sz,++picuse}; pictot+=sz; break; } fi_unload(pics[old].d); pictot-=pics[old].sz; pics[old].d=0; } pthread_mutex_unlock(&pl); return d; }
+void *tl_override(const char *name, void *a){ if(!a||strcmp(name,"_FreeImage_LoadFromMemory")||getenv("TL2_NOHOOKS")) return a; o_load=a; return h_load; }
+void *tl_test_load(void){ return o_load?(void*)h_load:0; }                 /* for tests/pictures.cpp */
+/* ---- set-up ---- */
+static int done;
+#define H(im,sym,mine,orig) do{ void *f_=macho_sym(im,sym); if(!f_||!tl_hook(f_,mine,(void**)&orig)) fprintf(stderr,"smoothing: could not change %s\n",sym); else done++; }while(0)
+void tl_hooks(Image *im){ if(getenv("TL2_NOHOOKS")) return;
+    if(!strcmp(im->name,"libFreeImage.dylib")){ fi_clone=macho_sym(im,"_FreeImage_Clone"); fi_unload=macho_sym(im,"_FreeImage_Unload"); fi_acq=macho_sym(im,"_FreeImage_AcquireMemory"); fi_tell=macho_sym(im,"_FreeImage_TellMemory"); fi_size=macho_sym(im,"_FreeImage_GetDIBSize"); }
+    if(strcmp(im->name,"Torchlight2")) return; G=im->base;
+    struct { const char *n; uint32_t o; } chk[]={{"__ZN5CGame24updateViewportDimensionsEb",0x15ab9c4},{"__ZN5CGame17updateRenderScaleEv",0x15a75c4},{"__ZN9CWardrobe6updateEP10CInventoryb",0x2518b5c},{"__ZN10CCharacter14updateWardrobeEb",0x2b01a98},{"__ZN22CUIInventoryController15inputLogicEventE13EINPUT_EVENTSP17CEditorBaseObject",0x3c1407c}};
+    for(int i=0;i<5;i++) if(macho_sym(im,chk[i].n)!=G+chk[i].o){ fprintf(stderr,"smoothing: a different version of the game, left as it is\n"); return; }
+    Image *og=0; for(int i=0;i<g_nimg;i++) if(!strcmp(g_img[i]->name,"libOgre.1.dylib")) og=g_img[i];
+    if(og&&(vp_w=macho_sym(og,"__ZNK4Ogre8Viewport14getActualWidthEv"))&&(vp_h=macho_sym(og,"__ZNK4Ogre8Viewport15getActualHeightEv"))){
+        H(og,"__ZN4Ogre17CompositorManager20setCompositorEnabledEPNS_8ViewportERKNSt3__112basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEEb",h_enable,o_enable); H(im,"__ZN5CGame17updateRenderScaleEv",h_scale,o_scale); }
+    g_client=macho_sym(im,"__ZN11CGameClient12getSingletonEv"); g_settings=macho_sym(im,"__ZN9CSettings12getSingletonEv"); g_flag=macho_sym(im,"__ZN11CGameClient21getClientUserDataFlagE13ECLIENT_FLAGS"); g_int=macho_sym(im,"__ZN20CDynamicPropertyFile6GetIntEj");
+    if(g_client&&g_settings&&g_flag&&g_int){ H(im,"__ZN9CWardrobe6updateEP10CInventoryb",h_ward,o_ward); H(im,"__ZN10CCharacter14updateWardrobeEb",h_uw,o_uw); H(im,"__ZN22CUIInventoryController15inputLogicEventE13EINPUT_EVENTSP17CEditorBaseObject",h_inv,o_inv); }
+    fprintf(stderr,"smoothing: %d changes in place\n",done); }
+extern void tl_pool_stats(char*,size_t);
+void tl_hooks_stats(void){ static uint32_t l; uint32_t s=deferred+rebuilt+kept+ward_runs+pichit; if(s==l) return; l=s; char b[200]=""; tl_pool_stats(b,sizeof b); fprintf(stderr,"smoothing: surfaces rebuilt %u (put off %u frames), looks rebuilt %u (kept %u), pictures reused %u%s\n",rebuilt,deferred,ward_runs,kept,pichit,b); }

@@ -119,6 +119,7 @@ static uintptr_t resolve(Image *im, int ord, const char *name, int weakimp){
     if(!a) for(int i=0;i<g_nimg&&!a;i++) a=macho_sym(g_img[i],name);
     if(!a) a=shim_lookup("",name);
     if(!a) for(uint32_t i=0;i<im->nall;i++) if(!strcmp(im->all[i].name,name)){ a=(void*)im->all[i].addr; break; } /* private copy */
+    { extern void *tl_override(const char*,void*); a=tl_override(name,a); }
     if(!a && weakimp) return 0;
     if(!a) a=missing(lib,name);
     return (uintptr_t)a;
@@ -177,7 +178,7 @@ Image *macho_load(const char *path){
     Image *e=loaded(base_name(path)); if(e) return e;
     int first=g_nimg; char p[2048]; struct stat st; if(stat(path,&st)){ if(!find_file(path,p,sizeof p)) return 0; path=p; }
     Image *im=load_one(path); if(!im) return 0;
-    for(int i=first;i<g_nimg;i++) { link_one(g_img[i]); patches(g_img[i]); }
+    for(int i=first;i<g_nimg;i++) { link_one(g_img[i]); patches(g_img[i]); tl_hooks(g_img[i]); }
     return im;
 }
 void macho_init(Image *im, int argc, char **argv, char **envp){

@@ -21,5 +21,6 @@ void  *macho_sym(Image *im, const char *name); /* name with leading underscore *
 Image *macho_find(const void *addr);
 const char *macho_name(const void *addr, long *off);
 void  *shim_lookup(const char *lib, const char *name);  /* shims.c */
+void tl_hooks(Image *im);                      /* hooks.c */
 extern char g_appdir[1024]; extern int g_log;
 void tl_logf(const char *f, ...) __attribute__((format(printf,1,2)));

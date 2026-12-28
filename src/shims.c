@@ -199,7 +199,7 @@ static void s_barrier(void){ __sync_synchronize(); }
 static __int128 s_divti3(__int128 a,__int128 b){ return a/b; } static unsigned __int128 s_udivti3(unsigned __int128 a,unsigned __int128 b){ return a/b; }
 extern void *gl_lookup(const char*); static char glh[8];
 static void *s_dlopen(const char*p,int m){ if(p&&strstr(p,"OpenGL")) return glh; tl_logf("dlopen %s\n",p?p:"(self)"); if(!p) return g_img[0]; Image*i=macho_load(p); if(i) macho_init(i,0,0,0); return i; }
-static void *s_dlsym(void*h,const char*n){ extern void *tl_test_load(void); if(!strcmp(n,"tl2_test_load")) return tl_test_load(); if(h==glh) return gl_lookup(n); char b[512]; snprintf(b,sizeof b,"_%s",n); void*r=0; if((intptr_t)h>0) r=macho_sym(h,b); if(!r) for(int i=0;i<g_nimg&&!r;i++) r=macho_sym(g_img[i],b); if(!r) r=shim_lookup("",b); tl_logf("dlsym %s -> %d\n",n,r!=0); return r; }
+static void *s_dlsym(void*h,const char*n){ if(h==glh) return gl_lookup(n); char b[512]; snprintf(b,sizeof b,"_%s",n); void*r=0; if((intptr_t)h>0) r=macho_sym(h,b); if(!r) for(int i=0;i<g_nimg&&!r;i++) r=macho_sym(g_img[i],b); if(!r) r=shim_lookup("",b); { extern void *tl_override(const char*,void*); r=tl_override(b,r); } tl_logf("dlsym %s -> %d\n",n,r!=0); return r; }
 static const char *s_dlerror(void){ return "not available on Linux"; }
 struct ddl { const char *f; void *b; const char *s; void *a; };
 static int s_dladdr(void*p,struct ddl*o){ Image*i=macho_find(p); if(!i) return 0; long k; o->f=i->path; o->b=i->base; o->s=macho_name(p,&k); o->a=(char*)p-k; return 1; }

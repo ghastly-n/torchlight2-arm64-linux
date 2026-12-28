@@ -51,8 +51,14 @@ static void *h_load(int fif,void *m,int fl){ uint8_t *p=0; uint32_t n=0; if(fif!
     pthread_mutex_lock(&pl); for(int i=0;i<256;i++) if(pics[i].d&&pics[i].h==h&&pics[i].n==n&&pics[i].fl==fl){ pics[i].use=++picuse; pichit++; void *c=fi_clone(pics[i].d); pthread_mutex_unlock(&pl); return c; } pthread_mutex_unlock(&pl);
     void *d=o_load(fif,m,fl); if(!d) return d; size_t sz=fi_size(d); if(sz<16384||sz>PICMAX/4) return d; void *c=fi_clone(d); if(!c) return d;
     pthread_mutex_lock(&pl); for(;;){ int f=-1,old=-1; for(int i=0;i<256;i++){ if(!pics[i].d) f=i; else if(old<0||pics[i].use<pics[old].use) old=i; } if(f>=0&&pictot+sz<=PICMAX){ pics[f]=(Pic){h,n,fl,c,sz,++picuse}; pictot+=sz; break; } fi_unload(pics[old].d); pictot-=pics[old].sz; pics[old].d=0; } pthread_mutex_unlock(&pl); return d; }
-void *tl_override(const char *name, void *a){ if(!a||strcmp(name,"_FreeImage_LoadFromMemory")||getenv("TL2_NOHOOKS")) return a; o_load=a; return h_load; }
-void *tl_test_load(void){ return o_load?(void*)h_load:0; }                 /* for tests/pictures.cpp */
+/* ---- 4. story videos: sound and picture together ----
+   The game waited for a second of sound before starting it, which took the video player 0.3 s, and then played it 2% too fast for
+   a quarter of a minute to catch up. Now the sound starts at once and at its own speed, and the picture waits for the
+   short time the sound needs to get from the mixer to the loudspeaker. */
+extern double tl_sound_delay(void); static int (*o_wait)(uint8_t*);
+static int h_wait(uint8_t *b){ if(b&&AT(b,0x1b00,int)){ static uint8_t *of; static int epoch=-1; static double t0; if(b!=of||AT(b,0x1b28,int)!=epoch||(AT(b,0x1b04,int)==0&&t0!=AT(b,0x1b10,double)&&AT(b,0x1b18,double)<0.05)){ of=b; epoch=AT(b,0x1b28,int); t0=AT(b,0x1b10,double); AT(b,0x1b18,double)-=tl_sound_delay(); } } return o_wait(b); }
+void *tl_override(const char *name, void *a){ if(!a||getenv("TL2_NOHOOKS")) return a;
+    if(!strcmp(name,"_FreeImage_LoadFromMemory")&&a!=(void*)h_load){ o_load=a; return h_load; } if(!strcmp(name,"_BinkWait")&&a!=(void*)h_wait){ o_wait=a; return h_wait; } return a; }
 /* ---- set-up ---- */
 static int done;
 #define H(im,sym,mine,orig) do{ void *f_=macho_sym(im,sym); if(!f_||!tl_hook(f_,mine,(void**)&orig)) fprintf(stderr,"smoothing: could not change %s\n",sym); else done++; }while(0)
@@ -66,6 +72,7 @@ void tl_hooks(Image *im){ if(getenv("TL2_NOHOOKS")) return;
         H(og,"__ZN4Ogre17CompositorManager20setCompositorEnabledEPNS_8ViewportERKNSt3__112basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEEb",h_enable,o_enable); H(im,"__ZN5CGame17updateRenderScaleEv",h_scale,o_scale); }
     g_client=macho_sym(im,"__ZN11CGameClient12getSingletonEv"); g_settings=macho_sym(im,"__ZN9CSettings12getSingletonEv"); g_flag=macho_sym(im,"__ZN11CGameClient21getClientUserDataFlagE13ECLIENT_FLAGS"); g_int=macho_sym(im,"__ZN20CDynamicPropertyFile6GetIntEj");
     if(g_client&&g_settings&&g_flag&&g_int){ H(im,"__ZN9CWardrobe6updateEP10CInventoryb",h_ward,o_ward); H(im,"__ZN10CCharacter14updateWardrobeEb",h_uw,o_uw); H(im,"__ZN22CUIInventoryController15inputLogicEventE13EINPUT_EVENTSP17CEditorBaseObject",h_inv,o_inv); }
+    { uint32_t *p=(uint32_t*)(G+0x40646dc); if(*p==0x52800cc9){ uintptr_t a=(uintptr_t)p&~0x3fffull; mprotect((void*)a,0x4000,PROT_READ|PROT_WRITE); *p=0x52800c89; /* 102% -> 100% */ mprotect((void*)a,0x4000,PROT_READ|PROT_EXEC); __builtin___clear_cache((char*)p,(char*)(p+1)); setenv("TL2_BINK_AUDIO_LEAD_MS","1300",0); done++; } else fprintf(stderr,"smoothing: could not change the video sound\n"); }
     fprintf(stderr,"smoothing: %d changes in place\n",done); }
 extern void tl_pool_stats(char*,size_t);
 void tl_hooks_stats(void){ static uint32_t l; uint32_t s=deferred+rebuilt+kept+ward_runs+pichit; if(s==l) return; l=s; char b[200]=""; tl_pool_stats(b,sizeof b); fprintf(stderr,"smoothing: surfaces rebuilt %u (put off %u frames), looks rebuilt %u (kept %u), pictures reused %u%s\n",rebuilt,deferred,ward_runs,kept,pichit,b); }

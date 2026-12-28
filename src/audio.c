@@ -13,7 +13,11 @@ static AU au; static int frames=1024;
 struct spec { int freq; uint16_t format; uint8_t ch,sil; uint16_t samples,pad; uint32_t size; void (*cb)(void*,uint8_t*,int); void *ud; };
 struct abuf { uint32_t ch,n; void *p; }; struct abl { uint32_t n,pad; struct abuf b[8]; };
 #define SDLF(r,n,a) ((r(*)a)dlsym(media_lib(0),#n))
-static void fill(void *u,uint8_t *o,int n){ ASBD *a=&au.in; int fr=n/8; float *out=(void*)o; memset(o,0,n); if(!au.cb.f) return;
+/* TL2_SOUNDTRACE=file: writes what is played, with the time of each piece, for tests/videosync.py */
+#include <time.h>
+static void fill1(void*,uint8_t*,int);
+static void fill(void *u,uint8_t *o,int n){ fill1(u,o,n); static FILE *f; static int t; if(!t){ t=1; if(getenv("TL2_SOUNDTRACE")) f=fopen(getenv("TL2_SOUNDTRACE"),"wb"); } if(f){ struct timespec x; clock_gettime(CLOCK_MONOTONIC,&x); double h[2]={x.tv_sec+x.tv_nsec/1e9,n/8}; fwrite(h,8,2,f); fwrite(o,1,n,f); fflush(f); } }
+static void fill1(void *u,uint8_t *o,int n){ ASBD *a=&au.in; int fr=n/8; float *out=(void*)o; memset(o,0,n); if(!au.cb.f) return;
     int inter=!(a->flags&0x20), flt=a->flags&1, bs=a->bits/8; struct abl l={0}; if(!au.tmp) au.tmp=calloc(8*65536,4); 
     l.n=inter?1:a->ch; for(unsigned i=0;i<l.n;i++){ l.b[i].ch=inter?a->ch:1; l.b[i].n=fr*bs*l.b[i].ch; l.b[i].p=(char*)au.tmp+i*65536*4; memset(l.b[i].p,0,l.b[i].n); }
     struct { double st; uint64_t host; double rs; uint64_t wc; char smpte[24]; uint32_t fl,res; } ts={0}; ts.st=au.pos; ts.fl=1; ts.rs=1; uint32_t fl=0; if(au.cb.f(au.cb.ref,&fl,&ts,0,fr,&l)) return; au.pos+=fr;
@@ -22,6 +26,8 @@ static void *find(void*a,void*b){ return a?0:&au; } static int inew(void*c,void*
 static void started(void);
 static int start(void*u){ if(!au.dev){ struct spec w={0},g; w.freq=au.in.rate; w.format=0x8120; w.ch=2; w.samples=frames; w.cb=fill; SDLF(int,SDL_InitSubSystem,(unsigned))(16); au.dev=SDLF(unsigned,SDL_OpenAudioDevice,(const char*,int,void*,void*,int))(0,0,&w,&g,0); fprintf(stderr,"sound: %.0f Hz, %u channels in, flags %x, %s\n",au.in.rate,au.in.ch,au.in.flags,au.dev?"playing":SDLF(char*,SDL_GetError,(void))()); } SDLF(void,SDL_PauseAudioDevice,(unsigned,int))(au.dev,0); started(); return 0; }
 static int running; static struct { void (*f)(void*,void*,uint32_t,uint32_t,uint32_t); void *u; } lis; static int addl(void*u,uint32_t id,void*f,void*ud){ if(id==2001){ lis.f=f; lis.u=ud; } return 0; } static void tell(int r){ running=r; if(lis.f) lis.f(lis.u,&au,2001,0,0); }
+/* seconds from the mixer to the loudspeaker: four mixer blocks of 1024, and two of the sound device */
+double tl_sound_delay(void){ return 4096/48000.+2.*frames/48000.; }
 static int stop(void*u){ int was=running; if(au.dev) SDLF(void,SDL_PauseAudioDevice,(unsigned,int))(au.dev,1); if(was) tell(0); return 0; } static int disp(void*u){ if(au.dev) SDLF(void,SDL_CloseAudioDevice,(unsigned))(au.dev); au.dev=0; return 0; }
 static void started(void){ tell(1); }
 static int setp(void*u,uint32_t id,uint32_t sc,uint32_t el,const void*d,uint32_t n){ tl_logf("audio set %u scope %u el %u size %u\n",id,sc,el,n); if(id==8&&sc==1&&el==0){ memcpy(&au.in,d,sizeof au.in); tl_logf("audio format %.0f Hz flags %x ch %u bits %u\n",au.in.rate,au.in.flags,au.in.ch,au.in.bits); } if(id==23) memcpy(&au.cb,d,sizeof au.cb); return 0; }

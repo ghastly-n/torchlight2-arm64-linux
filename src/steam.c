@@ -17,11 +17,13 @@ static struct { CB *c; uint64_t call; } res[512]; static int nres;
 static pthread_mutex_t lk=PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
 static int fail(char *m,int code,const char *w){ fprintf(stderr,"Steam: %s\n",w); if(m) snprintf(m,1024,"%s",w); return code; }
 int st_init(const char *versions, char *msg){
-    if(pipe_) return 0; const char *h=getenv("HOME"); char p[1024];
+    if(pipe_) return 0;
+    /* which game this is; Steam's file looks for it while it is being loaded, as if Steam had started the game */
+    setenv("SteamAppId","200710",1); setenv("SteamGameId","200710",1); setenv("SteamOverlayGameId","200710",0);
+    const char *h=getenv("HOME"); char p[1024];
     const char *f[]={"%s/.steam/sdkarm64/steamclient.so","%s/.local/share/Steam-ARM64/linuxarm64/steamclient.so","%s/.steam/root/linuxarm64/steamclient.so"};
     for(int i=0;i<3&&!hc;i++){ snprintf(p,sizeof p,f[i],h?h:""); hc=dlopen(p,RTLD_NOW|RTLD_LOCAL); if(hc) fprintf(stderr,"Steam: using %s\n",p); else tl_logf("Steam: %s\n",dlerror()); }
     if(!hc) return fail(msg,2,"no ARM steamclient.so found");
-    setenv("SteamAppId","200710",0); setenv("SteamGameId","200710",0);
     mkif=dlsym(hc,"CreateInterface"); getcb=dlsym(hc,"Steam_BGetCallback"); freecb=dlsym(hc,"Steam_FreeLastCallback"); getres=dlsym(hc,"Steam_GetAPICallResult");
     const char *v[]={"SteamClient023","SteamClient022","SteamClient021",0}; for(int i=0;v[i]&&mkif&&!client;i++){ client=mkif(v[i],0); if(client) tl_logf("Steam: %s\n",v[i]); }
     if(!client||!getcb||!freecb||!getres) return fail(msg,3,"this steamclient.so is too different");
@@ -29,7 +31,7 @@ int st_init(const char *versions, char *msg){
     for(int left=getenv("TL2_STEAMWAIT")?atoi(getenv("TL2_STEAMWAIT")):0;;left--){
         pipe_=((int(*)(void*))VT(client,0))(client); if(pipe_){ user_=((int(*)(void*,int))VT(client,2))(client,pipe_); if(user_) break; ((char(*)(void*,int))VT(client,1))(client,pipe_); }
         int had=pipe_; pipe_=0; if(left<=0) return had?fail(msg,1,"nobody is signed in to Steam"):fail(msg,2,"Steam is not running"); sleep(1); }
-    gen++; fprintf(stderr,"Steam: connected\n"); return 0; }
+    gen++; { void *ut=((void*(*)(void*,int,int,const char*))VT(client,12))(client,0,pipe_,"SteamUtils011"); fprintf(stderr,"Steam: connected, game number %u\n",ut?((unsigned(*)(void*))VT(ut,8))(ut):0); } return 0; }
 void st_shutdown(void){ if(!pipe_) return; ((void(*)(void*,int,int))VT(client,4))(client,pipe_,user_); ((char(*)(void*,int))VT(client,1))(client,pipe_); pipe_=user_=0; gen++; }
 int st_user(void){ return user_; }
 void *st_iface(int u, const char *ver){ if(!pipe_) return 0; void *r=((void*(*)(void*,int,int,const char*))VT(client,12))(client,u,pipe_,ver); tl_logf("Steam: interface %s %s\n",ver,r?"ok":"MISSING"); return r; }

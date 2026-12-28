@@ -19,7 +19,7 @@ Tested on an M1 MacBook with Ubuntu 26.04 (Aurora Silicon kernel, 16 KiB pages),
 | Single-player: menus, levels, fighting, sound, saving, shared stash | Works; about 55-70 frames per second with the highest settings |
 | Steam sign-in | Works, through Steam's own ARM Linux file |
 | Story videos | Work, with the game's own player; the picture stayed within 0.06 s of its clock over a whole video. Below about 40 frames per second some pictures are left out to keep up with the sound |
-| Online play | Being worked on: signing in could never succeed because of a fault in this port, now corrected; not yet tried |
+| Online play | Signing in and hosting a game work; playing together with others is not tried yet |
 | Controllers, skill preview clips of the controller menus | Not supported |
 | Mods | Not tried |
 

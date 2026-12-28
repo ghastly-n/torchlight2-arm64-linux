@@ -1,0 +1,75 @@
+# Torchlight II, native on ARM Linux
+
+Runs the **ARM code that is already inside the Mac version** of Torchlight II directly on 64-bit ARM Linux. There is no
+emulator and nothing is translated: a small loader puts the Mac program in memory and connects it to Linux versions
+of the system functions it expects. Made for an M1 MacBook running Ubuntu; other ARM computers may work.
+
+> **This is an unofficial fan project.** It is not affiliated with, endorsed by or supported by XD, Runic Games, Valve or
+> Apple. Torchlight and its characters, art, music and trademarks belong to their owners.
+>
+> **There is no game in this repository.** You need to own Torchlight II on Steam, and Steam has to be running and signed
+> in: the game checks this itself, and this project leaves that check alone. Please don't post game files here.
+
+## Does it work?
+
+Tested on an M1 MacBook with Ubuntu 26.04 (Aurora Silicon kernel, 16 KiB pages), at 3072x1782.
+
+| Part | State |
+|---|---|
+| Single-player: menus, levels, fighting, sound, saving, shared stash | Works; about 55-70 frames per second with the highest settings |
+| Steam sign-in | Works, through Steam's own ARM Linux file |
+| Story videos | Use the game's own player; being tested |
+| Online play | Not working yet ("Online services unavailable") |
+| Controllers, skill preview clips of the controller menus | Not supported |
+| Mods | Not tried |
+
+## What you need
+
+- **Torchlight II on Steam**, and about 4 GB of free disk space.
+- **Steam for ARM Linux**, which brings `linuxarm64/steamclient.so`. On Aurora Silicon: `sudo apt install steam`.
+- A graphics driver with OpenGL in "compatibility" mode (`glxinfo -B` shows "compatibility profile").
+- SDL 2, zlib, expat and curl, a C compiler, and Zig. On Ubuntu:
+
+```
+sudo apt install build-essential libsdl2-2.0-0 zlib1g libexpat1 libcurl4 python3-pip unzip curl
+pip install --user --break-system-packages ziglang==0.17.1
+```
+
+## Setting it up
+
+```
+./build.sh          # builds the loader and an Apple-compatible C++ library (under a minute)
+./get_game.sh       # downloads the right version of the game from your Steam account (1.9 GB, one QR code)
+./play.sh           # starts Steam if needed, then the game
+./install_menu.sh   # optional: adds it to the applications menu
+```
+
+`get_game.sh` always fetches the same build, 1.27.0.1 of the public beta, because later updates may need changes here.
+
+## Good to know
+
+- **Saves** are in `game/my games`, separate from the game installed by Steam, and are not sent to Steam Cloud. Deleting
+  the `game` folder deletes them. Copy characters in from Steam's folder if you like, but keep the originals: this is a newer
+  version of the game, and older ones may not open a character saved here.
+- Settings are in `~/.local/share/Runic Games/Torchlight 2`. The game would choose Apple's Metal; the loader changes
+  `OPENGL` in `local_settings.txt` to 1, which is the game's own OpenGL option.
+- The log is `log.txt`. `TL2_PROF=1 ./play.sh` also writes down what the game was doing in frames longer than 40 ms.
+
+## How it works
+
+| File | Job |
+|---|---|
+| `src/macho.c` | Loads Mach-O programs and libraries, links them, runs their start-up code |
+| `src/shims.c`, `net.c`, `kq.c`, `paths.c` | System functions: files (upper/lower case ignored, as on a Mac), threads, text, sockets, kqueue |
+| `src/apple.c` | The few pieces of CoreFoundation and Objective-C the game uses |
+| `src/media.c`, `audio.c` | SDL, OpenGL and Apple's sound output |
+| `src/steam.c` | The part of Valve's library the game links to, connected to the ARM Linux Steam |
+| `src/asm.S` | Differences in how Apple and Linux pass arguments |
+| `src/prof.c` | The profiler |
+| `cxx/` | Settings for building LLVM's C++ library the way Apple does |
+| `tests/` | Small Mac programs that check the pieces without the game |
+
+One function of the game is switched off: the one that plays story videos with Apple's player. The game then uses its other,
+built-in player.
+
+`tools/check_public.sh` checks that nothing from the game is about to be published.

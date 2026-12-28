@@ -1,0 +1,16 @@
+# Never publish anything from the game.
+/game/
+*.app/
+*.dylib
+*.PAK
+*.MAN
+*.SVB
+*.svb
+/build/
+/dd/
+*.zip
+*.log
+log*.txt
+.running
+*.ppm
+/shots/

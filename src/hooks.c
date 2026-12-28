@@ -57,6 +57,17 @@ static void *h_load(int fif,void *m,int fl){ uint8_t *p=0; uint32_t n=0; if(fif!
    short time the sound needs to get from the mixer to the loudspeaker. */
 extern double tl_sound_delay(void); static int (*o_wait)(uint8_t*);
 static int h_wait(uint8_t *b){ if(b&&AT(b,0x1b00,int)){ static uint8_t *of; static int epoch=-1; static double t0; if(b!=of||AT(b,0x1b28,int)!=epoch||(AT(b,0x1b04,int)==0&&t0!=AT(b,0x1b10,double)&&AT(b,0x1b18,double)<0.05)){ of=b; epoch=AT(b,0x1b28,int); t0=AT(b,0x1b10,double); AT(b,0x1b18,double)-=tl_sound_delay(); } } return o_wait(b); }
+/* The game shows at most one new picture for each frame it draws, so below 30 frames per second the picture fell further and further
+   behind the sound. Now pictures that are already too late are left out. The times go to the log. */
+static int (*bk_ready)(void*,int),(*bk_async)(void*,uint32_t,uint32_t); static void (*bk_next)(void*); static void (*o_movie)(uint8_t*);
+static double late(uint8_t *b,double *per){ double r=AT(b,0x14,uint32_t),d=AT(b,0x18,uint32_t); uint32_t f=AT(b,0xc,uint32_t); *per=r>0?d/r:1; if(!AT(b,0x1b00,int)||AT(b,0x1b04,int)) return 0; return AT(b,0x1b18,double)+now()-AT(b,0x1b10,double)-(AT(b,0x830,uint32_t)*(double)AT(b,8,uint32_t)+(f?f-1:0))**per; }
+static void h_movie(uint8_t *m){ static uint8_t *of; static uint32_t shown,left,drawn; static double t0,worst,sum; uint8_t **in=AT(m,0x10,uint8_t**),*b=in?*in:0; double per,l; int skip=0;
+    if(b&&bk_ready&&bk_next&&bk_async){ uint32_t *n=&AT(m,0x20,uint32_t),total=AT(b,8,uint32_t); if(b!=of){ of=b; shown=left=drawn=0; worst=sum=0; t0=now(); fprintf(stderr,"video: %ux%u, %u pictures, %.2f a second\n",AT(b,0,uint32_t),AT(b,4,uint32_t),total,AT(b,0x14,uint32_t)/(double)AT(b,0x18,uint32_t)); }
+        for(int i=0;i<8&&*n+2<total&&(l=late(b,&per))>per;i++){ if(!bk_ready(b,40000)) break; bk_next(b); ++*n; left++; bk_async(b,0,1); skip=1; }
+        if(skip) bk_ready(b,40000); /* microseconds; the game itself waits 1 ms and otherwise shows nothing this time */
+        uint32_t before=*n; o_movie(m); drawn++; in=AT(m,0x10,uint8_t**); if(!in||*in!=b){ of=0; return; } if(*n>before){ shown++; l=late(b,&per)+per; sum+=l; if(l>worst) worst=l; }
+        if(now()-t0>=5||(*n>=total&&shown)){ fprintf(stderr,"video: at picture %u, %.0f frames a second, shown %u, left out %u, picture behind its clock: %.0f ms on average, %.0f ms at most\n",*n,drawn/(now()-t0),shown,left,shown?sum/shown*1000:0,worst*1000); shown=left=drawn=0; sum=worst=0; t0=now(); } return; }
+    o_movie(m); }
 void *tl_override(const char *name, void *a){ if(!a||getenv("TL2_NOHOOKS")) return a;
     if(!strcmp(name,"_FreeImage_LoadFromMemory")&&a!=(void*)h_load){ o_load=a; return h_load; } if(!strcmp(name,"_BinkWait")&&a!=(void*)h_wait){ o_wait=a; return h_wait; } return a; }
 /* ---- set-up ---- */
@@ -72,6 +83,8 @@ void tl_hooks(Image *im){ if(getenv("TL2_NOHOOKS")) return;
         H(og,"__ZN4Ogre17CompositorManager20setCompositorEnabledEPNS_8ViewportERKNSt3__112basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEEb",h_enable,o_enable); H(im,"__ZN5CGame17updateRenderScaleEv",h_scale,o_scale); }
     g_client=macho_sym(im,"__ZN11CGameClient12getSingletonEv"); g_settings=macho_sym(im,"__ZN9CSettings12getSingletonEv"); g_flag=macho_sym(im,"__ZN11CGameClient21getClientUserDataFlagE13ECLIENT_FLAGS"); g_int=macho_sym(im,"__ZN20CDynamicPropertyFile6GetIntEj");
     if(g_client&&g_settings&&g_flag&&g_int){ H(im,"__ZN9CWardrobe6updateEP10CInventoryb",h_ward,o_ward); H(im,"__ZN10CCharacter14updateWardrobeEb",h_uw,o_uw); H(im,"__ZN22CUIInventoryController15inputLogicEventE13EINPUT_EVENTSP17CEditorBaseObject",h_inv,o_inv); }
+    for(int i=0;i<g_nimg;i++) if(!strcmp(g_img[i]->name,"libBink.dylib")){ bk_ready=macho_sym(g_img[i],"_BinkDoFrameAsyncWait"); bk_next=macho_sym(g_img[i],"_BinkNextFrame"); bk_async=macho_sym(g_img[i],"_BinkDoFrameAsync"); }
+    H(im,"__ZN10CBinkMovie15updateAndRenderEv",h_movie,o_movie);
     { uint32_t *p=(uint32_t*)(G+0x40646dc); if(*p==0x52800cc9){ uintptr_t a=(uintptr_t)p&~0x3fffull; mprotect((void*)a,0x4000,PROT_READ|PROT_WRITE); *p=0x52800c89; /* 102% -> 100% */ mprotect((void*)a,0x4000,PROT_READ|PROT_EXEC); __builtin___clear_cache((char*)p,(char*)(p+1)); setenv("TL2_BINK_AUDIO_LEAD_MS","1300",0); done++; } else fprintf(stderr,"smoothing: could not change the video sound\n"); }
     fprintf(stderr,"smoothing: %d changes in place\n",done); }
 extern void tl_pool_stats(char*,size_t);

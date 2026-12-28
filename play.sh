@@ -7,7 +7,7 @@ say() { echo "$1"; [ -t 1 ] || notify-send -a "Torchlight II" "Torchlight II" "$
 exec 9>"$D/.running"; flock -n 9 || { say "Torchlight II is already running."; exit 1; }
 [ -f "$D/log.txt" ] && mv "$D/log.txt" "$D/log.previous.txt"
 if ! pgrep -f 'steamrtarm64/steam( |$)' >/dev/null; then say "Starting Steam first..."; command -v steam >/dev/null || { say "Steam is not installed."; exit 1; }; setsid -f steam -silent >/dev/null 2>&1 9>&-; export TL2_STEAMWAIT=${TL2_STEAMWAIT-120}; fi
-export TL2_STEAMWAIT=${TL2_STEAMWAIT-15} TL2_LIBS="$B" SDL_VIDEO_X11_WMCLASS=torchlight2-native SDL_VIDEO_WAYLAND_WMCLASS=torchlight2-native
+export SDL_APP_ID=torchlight2-native TL2_STEAMWAIT=${TL2_STEAMWAIT-15} TL2_LIBS="$B" SDL_VIDEO_X11_WMCLASS=torchlight2-native SDL_VIDEO_WAYLAND_WMCLASS=torchlight2-native
 export TL2_SHOTDIR="${TL2_SHOTDIR-/tmp}"
 U=""; command -v userpages >/dev/null && U="userpages 4k"   # Steam's connection file expects 4 KiB pages
 chmod +x "$B/tl2"; cd "$G/Resources" || exit 1

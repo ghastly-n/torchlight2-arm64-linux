@@ -102,12 +102,22 @@ static int s_stat(const char*p,struct dstat*d){ struct stat s; int r=cvst(stat(P
 static int s_lstat(const char*p,struct dstat*d){ struct stat s; return cvst(lstat(P(p),&s),&s,d); }
 static int s_fstat(int f,struct dstat*d){ struct stat s; return cvst(fstat(f,&s),&s,d); }
 struct ddirent { uint64_t ino,seek; uint16_t reclen,namlen; uint8_t type; char name[1024]; };
-typedef struct { DIR *d; struct ddirent e; } DD;
-static DD *s_opendir(const char*p){ DIR*d=opendir(P(p)); if(getenv("TL2_FILES")) tl_logf("opendir %s -> %d\n",p,d!=0); if(!d) return 0; DD*x=calloc(1,sizeof *x); x->d=d; return x; }
-static DD *s_fdopendir(int f){ DIR*d=fdopendir(f); if(!d) return 0; DD*x=calloc(1,sizeof *x); x->d=d; return x; }
-static struct ddirent *s_readdir(DD*x){ struct dirent*e=readdir(x->d); if(!e) return 0; x->e.ino=e->d_ino; x->e.type=e->d_type; x->e.namlen=strlen(e->d_name); x->e.reclen=(21+x->e.namlen+1+7)&~7; strcpy(x->e.name,e->d_name); return &x->e; }
+/* The game lists the same folders over and over to correct upper/lower case, so lists are kept until the folder changes. */
+typedef struct { char *path; dev_t dev; ino_t ino; struct timespec mt; int n,cap,refs,keep; struct { uint64_t ino; uint8_t type; char *name; } *e; } DL;
+typedef struct { DL *l; int i; struct ddirent e; } DD;
+static DL *dls[256]; static int dln; static pthread_mutex_t dlk=PTHREAD_MUTEX_INITIALIZER;
+static void dl_free(DL*l){ if(--l->refs>0) return; for(int i=0;i<l->n;i++) free(l->e[i].name); free(l->e); free(l->path); free(l); }
+static DL *dl_read(DIR*d,const char*p,struct stat*st){ DL*l=calloc(1,sizeof *l); l->refs=1; l->path=strdup(p); if(st){ l->dev=st->st_dev; l->ino=st->st_ino; l->mt=st->st_mtim; } struct dirent*e; while((e=readdir(d))){ if(l->n==l->cap){ l->cap=l->cap?l->cap*2:32; l->e=realloc(l->e,l->cap*sizeof *l->e); } l->e[l->n].ino=e->d_ino; l->e[l->n].type=e->d_type; l->e[l->n++].name=strdup(e->d_name); } closedir(d); return l; }
+static DD *dd_new(DL*l){ DD*x=calloc(1,sizeof *x); x->l=l; return x; }
+static DD *s_opendir(const char*p0){ char pb[4200]; const char*p=tl_path(p0,pb,sizeof pb); struct stat st; if(getenv("TL2_FILES")) tl_logf("opendir %s\n",p); if(stat(p,&st)) return 0;
+    pthread_mutex_lock(&dlk); for(int i=0;i<dln;i++) if(!strcmp(dls[i]->path,p)){ DL*l=dls[i]; if(l->dev==st.st_dev&&l->ino==st.st_ino&&l->mt.tv_sec==st.st_mtim.tv_sec&&l->mt.tv_nsec==st.st_mtim.tv_nsec){ l->refs++; pthread_mutex_unlock(&dlk); return dd_new(l); } dls[i]=dls[--dln]; dl_free(l); break; } pthread_mutex_unlock(&dlk);
+    DIR*d=opendir(p); if(!d) return 0; DL*l=dl_read(d,p,&st); struct timespec now; clock_gettime(CLOCK_REALTIME,&now);
+    if(now.tv_sec-st.st_mtim.tv_sec>2){ /* a folder changed this moment may change again within the same clock tick */ pthread_mutex_lock(&dlk); if(dln==256){ dl_free(dls[0]); dls[0]=dls[--dln]; } l->refs++; dls[dln++]=l; pthread_mutex_unlock(&dlk); }
+    return dd_new(l); }
+static DD *s_fdopendir(int f){ DIR*d=fdopendir(f); return d?dd_new(dl_read(d,"",0)):0; }
+static struct ddirent *s_readdir(DD*x){ if(x->i>=x->l->n) return 0; typeof(x->l->e) e=&x->l->e[x->i++]; x->e.ino=e->ino; x->e.type=e->type; x->e.namlen=strlen(e->name); x->e.reclen=(21+x->e.namlen+1+7)&~7; strcpy(x->e.name,e->name); return &x->e; }
 static int s_readdir_r(DD*x,struct ddirent*o,struct ddirent**r){ struct ddirent*e=s_readdir(x); if(e){ memcpy(o,e,offsetof(struct ddirent,name)+e->namlen+1); *r=o; } else *r=0; return 0; }
-static int s_closedir(DD*x){ int r=closedir(x->d); free(x); return r; }
+static int s_closedir(DD*x){ pthread_mutex_lock(&dlk); dl_free(x->l); pthread_mutex_unlock(&dlk); free(x); return 0; }
 static void *s_mmap(void*a,size_t n,int p,int f,int fd,off_t o){ int l=f&3; if(f&0x10) l|=MAP_FIXED; if(f&0x1000) l|=MAP_ANONYMOUS; return mmap(a,n,p,l,(f&0x1000)?-1:fd,o); }
 static int s_fnmatch(const char*p,const char*s,int f){ int l=0; if(f&1)l|=FNM_NOESCAPE; if(f&2)l|=FNM_PATHNAME; if(f&4)l|=FNM_PERIOD; if(f&8)l|=FNM_LEADING_DIR; if(f&16)l|=FNM_CASEFOLD; return fnmatch(p,s,l); }
 /* ---- time and system facts ---- */

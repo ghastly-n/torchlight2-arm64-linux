@@ -41,7 +41,7 @@ pip install --user --break-system-packages ziglang==0.17.1
 ./build.sh          # builds the loader and an Apple-compatible C++ library (under a minute)
 ./get_game.sh       # downloads the right version of the game from your Steam account (1.9 GB, one QR code)
 ./play.sh           # starts Steam if needed, then the game
-./install_menu.sh   # optional: adds it to the applications menu
+./install_menu.sh   # optional: adds it to the applications menu, with the game's icon
 ```
 
 `get_game.sh` always fetches the same build, 1.27.0.1 of the public beta, because later updates may need changes here.

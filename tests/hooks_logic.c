@@ -3,7 +3,7 @@
 #define mprotect(a,n,p) mprotect(a,n,(p)|PROT_EXEC)   /* here the changed code shares a page with the code changing it */
 #include "../src/hooks.c"
 #include <unistd.h>
-Image *g_img[64]; int g_nimg; void tl_pool_stats(char*b,size_t n){} void *macho_sym(Image*i,const char*n){ return 0; }
+double tl_sound_delay(void){ return 0; } Image *g_img[64]; int g_nimg; void tl_pool_stats(char*b,size_t n){} void *macho_sym(Image*i,const char*n){ return 0; }
 #define T(n,c) printf("%-34s %s\n",n,(c)?"ok":"FAIL")
 static int W=3072,HH=1782,built,bw,wards,en_calls,uw,helm; static uint8_t *g,*ch,*inv;
 static int fw(void*v){ return W; } static int fh(void*v){ return HH; }

@@ -70,6 +70,10 @@ static void h_movie(uint8_t *m){ static uint8_t *of; static uint32_t shown,left,
     o_movie(m); }
 void *tl_override(const char *name, void *a){ if(!a||getenv("TL2_NOHOOKS")) return a;
     if(!strcmp(name,"_FreeImage_LoadFromMemory")&&a!=(void*)h_load){ o_load=a; return h_load; } if(!strcmp(name,"_BinkWait")&&a!=(void*)h_wait){ o_wait=a; return h_wait; } return a; }
+/* ---- 5. the game's own messages about going online (steps and error codes, no account data) go to the log ---- */
+int i_snprintf(char*,size_t,const char*,void*); static void (*o_vlog)(int,int,const char*,void**),(*set_log)(int,int);
+static void h_vlog(int area,int level,const char *f,void **va){ if(f&&va&&!strncmp(f,"OnlineDiag",10)){ char b[600]; i_snprintf(b,sizeof b,f,*va); fprintf(stderr,"%s\n",b); } o_vlog(area,level,f,va); }
+void tl_online(void){ if(set_log&&o_vlog) set_log(3,1); }
 /* ---- set-up ---- */
 static int done;
 #define H(im,sym,mine,orig) do{ void *f_=macho_sym(im,sym); if(!f_||!tl_hook(f_,mine,(void**)&orig)) fprintf(stderr,"smoothing: could not change %s\n",sym); else done++; }while(0)
@@ -85,6 +89,7 @@ void tl_hooks(Image *im){ if(getenv("TL2_NOHOOKS")) return;
     if(g_client&&g_settings&&g_flag&&g_int){ H(im,"__ZN9CWardrobe6updateEP10CInventoryb",h_ward,o_ward); H(im,"__ZN10CCharacter14updateWardrobeEb",h_uw,o_uw); H(im,"__ZN22CUIInventoryController15inputLogicEventE13EINPUT_EVENTSP17CEditorBaseObject",h_inv,o_inv); }
     for(int i=0;i<g_nimg;i++) if(!strcmp(g_img[i]->name,"libBink.dylib")){ bk_ready=macho_sym(g_img[i],"_BinkDoFrameAsyncWait"); bk_next=macho_sym(g_img[i],"_BinkNextFrame"); bk_async=macho_sym(g_img[i],"_BinkDoFrameAsync"); }
     H(im,"__ZN10CBinkMovie15updateAndRenderEv",h_movie,o_movie);
+    set_log=macho_sym(im,"__ZN4core11setLogLevelE7LogArea8LogLevel"); H(im,"__ZN4core5VLogTIcEEv7LogArea8LogLevelPKT_RPc",h_vlog,o_vlog);
     { uint32_t *p=(uint32_t*)(G+0x40646dc); if(*p==0x52800cc9){ uintptr_t a=(uintptr_t)p&~0x3fffull; mprotect((void*)a,0x4000,PROT_READ|PROT_WRITE); *p=0x52800c89; /* 102% -> 100% */ mprotect((void*)a,0x4000,PROT_READ|PROT_EXEC); __builtin___clear_cache((char*)p,(char*)(p+1)); setenv("TL2_BINK_AUDIO_LEAD_MS","1300",0); done++; } else fprintf(stderr,"smoothing: could not change the video sound\n"); }
     fprintf(stderr,"smoothing: %d changes in place\n",done); }
 extern void tl_pool_stats(char*,size_t);

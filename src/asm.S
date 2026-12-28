@@ -89,6 +89,7 @@ VA openat x3
 VA fcntl x2
 VA ioctl x2
 VA curl_easy_setopt x2
+VA curl_easy_getinfo x2
 VA NSLog x1
 VA SDL_Log x1
 VA SDL_LogError x2

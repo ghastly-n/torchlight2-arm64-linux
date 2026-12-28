@@ -49,22 +49,23 @@ static double mono(void){ struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); 
 static void pace(double wait){ static double last,t0,worst,w; static int n,slow; double x=mono(); if(!last){ last=t0=x; return; } double d=x-last; tl_prof_frame(last,x,wait); last=mono(); n++; w+=wait; if(d>worst) worst=d; if(d>1/30.) slow++;
     if(x-t0>=10){ time_t c=time(0); struct tm l; localtime_r(&c,&l); fprintf(stderr,"speed %02d:%02d:%02d %.0f fps, longest frame %.0f ms, %d of %d over 33 ms, display %.1f ms a frame\n",l.tm_hour,l.tm_min,l.tm_sec,n/(x-t0),worst*1000,slow,n,w/n*1000); t0=x; n=slow=0; worst=w=0; { extern void tl_hooks_stats(void); tl_hooks_stats(); } } }
 static void s_swap(void *w){ static int n,every=-1; if(every<0) every=getenv("TL2_SHOT")?atoi(getenv("TL2_SHOT")):0; n++;
-    { extern void tl_runq(void); tl_runq(); } static int shots; if(every&&n%every==0&&shots++<12){ int x,y; SDLF(void,SDL_GL_GetDrawableSize,(void*,int*,int*))(w,&x,&y); unsigned char *b=malloc(x*y*3); ((void(*)(int,int))gl_raw("glPixelStorei"))(0xd05,1); ((void(*)(int,int,int,int,int,int,void*))gl_raw("glReadPixels"))(0,0,x,y,0x1907,0x1401,b); char f[256]; snprintf(f,sizeof f,"%s/f%05d.ppm",getenv("TL2_SHOTDIR")?:"/tmp",n); FILE*o=fopen(f,"wb"); if(o){ fprintf(o,"P6 %d %d 255\n",x,y); for(int i=y-1;i>=0;i--) fwrite(b+i*x*3,3,x,o); fclose(o);} free(b); tl_logf("picture %d\n",n); }
+    { extern void tl_runq(void),tl_online(void); tl_runq(); if(n<900) tl_online(); } static int shots; if(every&&n%every==0&&shots++<12){ int x,y; SDLF(void,SDL_GL_GetDrawableSize,(void*,int*,int*))(w,&x,&y); unsigned char *b=malloc(x*y*3); ((void(*)(int,int))gl_raw("glPixelStorei"))(0xd05,1); ((void(*)(int,int,int,int,int,int,void*))gl_raw("glReadPixels"))(0,0,x,y,0x1907,0x1401,b); char f[256]; snprintf(f,sizeof f,"%s/f%05d.ppm",getenv("TL2_SHOTDIR")?:"/tmp",n); FILE*o=fopen(f,"wb"); if(o){ fprintf(o,"P6 %d %d 255\n",x,y); for(int i=y-1;i>=0;i--) fwrite(b+i*x*3,3,x,o); fclose(o);} free(b); tl_logf("picture %d\n",n); }
     double a=mono(); static void (*sw)(void*); if(!sw) sw=SDLF(void,SDL_GL_SwapWindow,(void*)); sw(w); pace(mono()-a); }
-extern int v_SDL_Log(),v_curl_easy_setopt();
+extern int v_SDL_Log(),v_curl_easy_setopt(),v_curl_easy_getinfo();
 /* zlib's uncompress() through libdeflate when it is installed: the same result, two to three times as fast */
 static int s_uncompress(unsigned char *d,unsigned long *dn,const unsigned char *s,unsigned long sn){ static int tried; static void *(*mk)(void); static int (*un)(void*,const void*,size_t,void*,size_t,size_t*); static __thread void *z;
     if(!tried){ void *h=getenv("TL2_NOHOOKS")?0:dlopen("libdeflate.so.0",RTLD_NOW|RTLD_LOCAL); if(h){ mk=dlsym(h,"libdeflate_alloc_decompressor"); un=dlsym(h,"libdeflate_zlib_decompress"); } fprintf(stderr,"unpacking with %s\n",mk&&un?"libdeflate":"zlib"); tried=1; }
     size_t got=0; if(mk&&un){ if(!z) z=mk(); if(z&&!un(z,s,sn,d,*dn,&got)){ *dn=got; return 0; } }
     static int (*o)(void*,unsigned long*,const void*,unsigned long); if(!o) o=dlsym(media_lib(2),"uncompress"); return o?o(d,dn,s,sn):-6; }
-static const struct { const char *n; void *p; } sdlw[]={{"_SDL_GetBasePath",s_basepath},{"_SDL_GetWindowWMInfo",s_wminfo},{"_SDL_RWFromFP",s_rwfp},{"_SDL_RWFromFile",s_rwfile},{"_SDL_ShowSimpleMessageBox",s_msgbox},{"_SDL_ShowMessageBox",s_msgbox2},{"_SDL_Metal_GetDrawableSize",s_metal},{"_SDL_GL_GetProcAddress",s_getproc},{"_SDL_GL_SwapWindow",s_swap},{"_SDL_Log",v_SDL_Log},{"_curl_easy_setopt",v_curl_easy_setopt},{"_uncompress",s_uncompress},{0,0}};
+static const struct { const char *n; void *p; } sdlw[]={{"_SDL_GetBasePath",s_basepath},{"_SDL_GetWindowWMInfo",s_wminfo},{"_SDL_RWFromFP",s_rwfp},{"_SDL_RWFromFile",s_rwfile},{"_SDL_ShowSimpleMessageBox",s_msgbox},{"_SDL_ShowMessageBox",s_msgbox2},{"_SDL_Metal_GetDrawableSize",s_metal},{"_SDL_GL_GetProcAddress",s_getproc},{"_SDL_GL_SwapWindow",s_swap},{"_SDL_Log",v_SDL_Log},{"_curl_easy_setopt",v_curl_easy_setopt},{"_curl_easy_getinfo",v_curl_easy_getinfo},{"_uncompress",s_uncompress},{0,0}};
 extern void *net_lookup(const char*),*steam_lookup(const char*), *audio_lookup(const char*);
 void *media_lookup(const char *lib, const char *n){
     void *p=steam_lookup(n); if(p) return p; if((p=net_lookup(n))) return p; if((p=audio_lookup(n))) return p; for(int i=0;sdlw[i].n;i++) if(!strcmp(sdlw[i].n,n)) return sdlw[i].p;
     if(strstr(lib,"OpenGL")||!strncmp(n,"_gl",3)) return gl_lookup(n+1);
-    if(!*lib){ void *h=media_lib(!strncmp(n,"_SDL_",5)?0:2); return h?dlsym(h,n+1):0; }   /* no library named: test programs */
+    if(!*lib){ void *h=media_lib(!strncmp(n,"_SDL_",5)?0:!strncmp(n,"_curl_",6)?4:2); return h?dlsym(h,n+1):0; }   /* no library named: test programs */
     for(int i=0;i<5;i++) if(strstr(lib,libs[i].k)) return media_lib(i)?dlsym(media_lib(i),n+1):0;
     return 0; }
+int i_curl_easy_getinfo(void*c,int o,void**a){ static int (*f)(void*,int,...); if(!f) f=dlsym(media_lib(4),"curl_easy_getinfo"); return f?f(c,o,a[0]):4; }
 int i_curl_easy_setopt(void*c,int o,long*a){ static int (*f)(void*,int,...); if(!f) f=dlsym(media_lib(4),"curl_easy_setopt"); return f?f(c,o,a[0]):4; }
 int i_snprintf(char*,size_t,const char*,void*); int i_sscanf(const char*,const char*,void*);
 int i_SDL_Log(const char*f,void*p){ char b[4096]; i_snprintf(b,sizeof b,f,p); fprintf(stderr,"SDL_Log: %s\n",b); return 0; } int i_SDL_LogError(int c,const char*f,void*p){ return i_SDL_Log(f,p); } int i_SDL_SetError(const char*f,void*p){ return -1; }

@@ -18,11 +18,12 @@ W3D(glTexSubImage3D) W3D(glCompressedTexSubImage3D) W3D(glTexSubImage3DEXT) W3D(
 WBL(glBlitFramebuffer) WBL(glBlitFramebufferEXT)
 /* The game's shaders for everything that moves give the distance for the mist as a negative number (the view looks along -z).
    Apple's driver ignores the sign; Mesa takes it as "in front of the mist", so people, monsters and lanterns stood out of it.
-   They also place an object with a single bone twice as far out as it is; the developers corrected that in one shader, and here
-   the others get the same formula. The shaders for shadows and for outlines behind walls keep their text. */
+   Most of them also place an object with a single bone twice as far out as it is. They get the distance from the matrix that puts
+   the object on the screen (its w is the distance), which every one of them has; the view matrix is never set for the "Enviro" ones.
+   The one shader the developers had corrected keeps its formula. The shaders for shadows and for outlines behind walls keep their text. */
 static unsigned fogged; unsigned tl_fogged(void){ return fogged; }
 static void shsrc(const char *fn,unsigned sh,int n,const char *const*s,const int *len){ void (*o)(unsigned,int,const char*const*,const int*)=gl_raw(fn); static const char a[]="gl_FogFragCoord = fogPos.z",b[]="gl_FogFragCoord =-fogPos.z";
-    if(n==1&&s&&s[0]&&!getenv("TL2_NOHOOKS")){ size_t l=len&&len[0]>=0?(size_t)len[0]:strlen(s[0]); char *c=malloc(l+1); memcpy(c,s[0],l); c[l]=0; char *p=strstr(c,a); if(p&&!strstr(c,"Caster")&&!strstr(c,"Behind")){ memcpy(p,b,sizeof b-1); if((p=strstr(c,"(gl_ModelViewMatrix * blendPos)"))&&strstr(c,"uniform mat4 viewMatrix;")) memcpy(p,"(viewMatrix         * blendPos)",31); if(!fogged++) fprintf(stderr,"mist: corrected for things that move\n"); const char *q=c; int ll=l; o(sh,1,&q,&ll); free(c); return; } free(c); }
+    if(n==1&&s&&s[0]&&!getenv("TL2_NOHOOKS")){ size_t l=len&&len[0]>=0?(size_t)len[0]:strlen(s[0]); char *c=malloc(l+1); memcpy(c,s[0],l); c[l]=0; char *p=strstr(c,a); if(p&&!strstr(c,"Caster")&&!strstr(c,"Behind")){ char *m=strstr(c,"(gl_ModelViewMatrix * blendPos)"); if(m&&strstr(c,"uniform mat4 viewProjectionMatrix;")){ memcpy(m,"(viewProjectionMatrix*blendPos)",31); p[sizeof a-2]='w'; } else memcpy(p,b,sizeof b-1); if(!fogged++) fprintf(stderr,"mist: corrected for things that move\n"); const char *q=c; int ll=l; o(sh,1,&q,&ll); free(c); return; } free(c); }
     o(sh,n,s,len); }
 static void w_glShaderSource(unsigned a,int n,const char*const*s,const int*l){ shsrc("glShaderSource",a,n,s,l); } static void w_glShaderSourceARB(unsigned a,int n,const char*const*s,const int*l){ shsrc("glShaderSourceARB",a,n,s,l); }
 static const struct { const char *n; void *p; } glw[]={{"glShaderSource",w_glShaderSource},{"glShaderSourceARB",w_glShaderSourceARB},{"glTexSubImage3D",w_glTexSubImage3D},{"glCompressedTexSubImage3D",w_glCompressedTexSubImage3D},{"glTexSubImage3DEXT",w_glTexSubImage3DEXT},{"glCompressedTexSubImage3DARB",w_glCompressedTexSubImage3DARB},{"glBlitFramebuffer",w_glBlitFramebuffer},{"glBlitFramebufferEXT",w_glBlitFramebufferEXT},{0,0}};

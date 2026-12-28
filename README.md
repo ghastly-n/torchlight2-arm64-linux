@@ -53,8 +53,6 @@ pip install --user --break-system-packages ziglang==0.17.1
   version of the game, and older ones may not open a character saved here.
 - Settings are in `~/.local/share/Runic Games/Torchlight 2`. The game would choose Apple's Metal; the loader changes
   `OPENGL` in `local_settings.txt` to 1, which is the game's own OpenGL option.
-- `TL2_VULKAN=1 ./play.sh` draws through Vulkan instead of the OpenGL driver, with Mesa's Zink. The game itself has no Vulkan renderer. Passes
-  `tests/shaders.cpp` and `tests/fog.cpp`; played for a few minutes on the M1: about 58 frames per second, against about 63 with OpenGL (not the same areas).
 - The log is `log.txt`. `TL2_PROF=1 ./play.sh` also writes down what the game was doing in frames longer than 40 ms.
 
 ## How it works

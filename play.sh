@@ -11,12 +11,7 @@ export SDL_APP_ID=torchlight2-native TL2_STEAMWAIT=${TL2_STEAMWAIT-15} TL2_LIBS=
 export TL2_SHOTDIR="${TL2_SHOTDIR-/tmp}"
 U=""; command -v userpages >/dev/null && U="userpages 4k"   # Steam's connection file expects 4 KiB pages
 chmod +x "$B/tl2"; cd "$G/Resources" || exit 1
-# TL2_VULKAN=1: OpenGL through Vulkan (Mesa's Zink), if this computer has a real Vulkan driver; otherwise plain OpenGL
-V="OpenGL"; if [ "$TL2_VULKAN" = 1 ]; then
-  T="$(MESA_LOADER_DRIVER_OVERRIDE=zink timeout 20 $U glxinfo -B 2>&1 | grep -i 'renderer string')"
-  if echo "$T" | grep -qi zink && ! echo "$T" | grep -qi llvmpipe; then export MESA_LOADER_DRIVER_OVERRIDE=zink; V="Vulkan: $T"; echo "Using Vulkan."
-  else V="OpenGL (Vulkan asked for, not usable: ${T:-no answer from glxinfo})"; say "Vulkan is not usable here (glxinfo from mesa-utils is needed for the check). Using OpenGL."; fi; fi
-{ date; uname -r; getconf PAGESIZE; echo "start: ${U:-direct}"; echo "graphics: $V"; } > "$D/log.txt" 2>&1
+{ date; uname -r; getconf PAGESIZE; echo "start: ${U:-direct}"; } > "$D/log.txt" 2>&1
 r=42; while [ $r = 42 ]; do $U "$B/tl2" ../MacOS/Torchlight2 "$@" >> "$D/log.txt" 2>&1 9>&-; r=$?; done   # 42: the game asked to restart
 echo "exit code $r" >> "$D/log.txt"
 [ $r = 0 ] || say "The game stopped with an error (code $r). Details: $D/log.txt"

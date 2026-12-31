@@ -12,11 +12,11 @@ of the system functions it expects. Made for an M1 MacBook running Ubuntu; other
 
 ## Does it work?
 
-Tested on an M1 MacBook with Ubuntu 26.04 (Aurora Silicon kernel, 16 KiB pages), at 3072x1782.
+Tested on an M1 MacBook with Ubuntu 26.04 (Aurora Silicon kernel, 16 KiB pages), at 2560x1600.
 
 | Part | State |
 |---|---|
-| Single-player: menus, levels, fighting, sound, saving, shared stash | Works; about 55-70 frames per second with the highest settings |
+| Single-player: menus, levels, fighting, sound, saving, shared stash | Works; about 80 frames per second with the highest settings when drawing straight to a Wayland desktop, about 65-70 through Xwayland |
 | Steam sign-in | Works, through Steam's own ARM Linux file |
 | Story videos | Work, with the game's own player; the picture stayed within 0.06 s of its clock over a whole video. Below about 40 frames per second some pictures are left out to keep up with the sound |
 | Online play | Signing in and hosting a game work; playing together with others is not tried yet |
@@ -66,6 +66,8 @@ pip install --user --break-system-packages ziglang==0.17.1
 | `src/steam.c` | The part of Valve's library the game links to, connected to the ARM Linux Steam |
 | `src/asm.S` | Differences in how Apple and Linux pass arguments |
 | `src/hooks.c`, `glpool.c` | Makes the game smoother: see below |
+| `src/fixes.c` | Two crashes in the game itself: see below |
+| `src/sounds.c` | Keeps decoded sounds, so going back to a place loads faster |
 | `src/prof.c` | The profiler |
 | `cxx/` | Settings for building LLVM's C++ library the way Apple does |
 | `tests/` | Small Mac programs that check the pieces without the game |
@@ -78,6 +80,16 @@ Mesa then draws no mist on them, so they stood out dark and sharp in misty place
 the panel stops, and surfaces of a size used before are kept and reused. Opening the inventory no longer rebuilds the hero's
 looks when nothing changed, pictures are decoded once, and data files are unpacked with libdeflate if it is installed
 (`sudo apt install libdeflate0`). `TL2_NOHOOKS=1 ./play.sh` runs the game without any of this.
+
+**Crashes.** Two crashes come from the game's own code and data, and are avoided here. Leaving an area with a spore launcher in it deleted
+the same monster twice. The Shrine of Reflection names a collision file that does not exist, and a character bumping into it could
+stop the game. `TL2_NOFIXES=1 ./play.sh` runs without these two fixes.
+
+**Sounds.** The game decodes its sounds again at every visit. They are now kept, up to 400 MB (about 230 MB in tests), which makes
+the longest pause on a second visit up to half a second shorter. `TL2_SOUNDMB=100` sets another limit, `TL2_NOSOUNDS=1` turns it off.
+
+**Wayland.** On a Wayland desktop the game draws straight to it, at the screen's real size. If anything looks wrong,
+`SDL_VIDEODRIVER=x11 ./play.sh` goes back to the older way.
 
 One function of the game is switched off: the one that plays story videos with Apple's player. The game then uses its other,
 built-in player.

@@ -23,7 +23,7 @@ static void use_opengl(void){
     FILE *f=fopen(p,"rb+"); if(f){ static char b[262144]; size_t n=fread(b,1,sizeof b,f); char *q=memmem(b,n,k16,kn); if(q&&(q[kn]=='2'||q[kn]=='3')){ fseek(f,q-b+kn,SEEK_SET); fputc('1',f); fprintf(stderr,"graphics: OpenGL selected\n"); } fclose(f); if(q) return; if(n) return; }
     f=fopen(p,"wb"); if(!f) return; fputs("\xff\xfe",f); for(const char *c="OPENGL :1\nNATIVE_METAL_MIGRATED :1\nMETAL_DEFAULT_MIGRATED :1\n";*c;c++){ fputc(*c,f); fputc(0,f); } fclose(f); fprintf(stderr,"graphics: OpenGL set for the first start\n"); }
 int main(int argc, char **argv){
-    setlocale(LC_CTYPE,"C.UTF-8"); if(getenv("TL2_QUIET")) g_log=0; if(argc<2){ fprintf(stderr,"usage: tl2 Torchlight2.app/Contents/MacOS/Torchlight2 [options]\n"); return 2; }
+    setlocale(LC_CTYPE,"C.UTF-8"); if(getenv("TL2_QUIET")) tl_log_on=0; if(argc<2){ fprintf(stderr,"usage: tl2 Torchlight2.app/Contents/MacOS/Torchlight2 [options]\n"); return 2; }
     static char st[65536]; stack_t ss={.ss_sp=st,.ss_size=sizeof st}; sigaltstack(&ss,0); struct sigaction sa={.sa_sigaction=crash,.sa_flags=SA_SIGINFO|SA_ONSTACK}; sigaction(SIGSEGV,&sa,0); sigaction(SIGBUS,&sa,0); sigaction(SIGILL,&sa,0); sigaction(SIGABRT,&sa,0); sigaction(SIGTRAP,&sa,0); sigaction(SIGFPE,&sa,0);
     char *full=realpath(argv[1],0); if(!full){ perror(argv[1]); return 2; } char t[1024]; snprintf(t,sizeof t,"%s",full); char *d=dirname(t); char *b=strrchr(d,'/'); if(b&&!strcmp(b,"/MacOS")) *b=0; snprintf(g_appdir,sizeof g_appdir,"%s",d);
     use_opengl(); shims_start(); Image *im=macho_load(full); if(!im){ fprintf(stderr,"cannot load %s\n",full); return 1; }

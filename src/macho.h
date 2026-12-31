@@ -22,5 +22,5 @@ Image *macho_find(const void *addr);
 const char *macho_name(const void *addr, long *off);
 void  *shim_lookup(const char *lib, const char *name);  /* shims.c */
 void tl_hooks(Image *im);                      /* hooks.c */
-extern char g_appdir[1024]; extern int g_log;
+extern char g_appdir[1024]; extern int tl_log_on;
 void tl_logf(const char *f, ...) __attribute__((format(printf,1,2)));

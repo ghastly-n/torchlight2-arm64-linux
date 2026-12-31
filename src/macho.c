@@ -10,8 +10,8 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
-Image *g_img[64]; int g_nimg; char g_appdir[1024]; int g_log = 1;
-void tl_logf(const char *f, ...){ if(!g_log) return; va_list a; va_start(a,f); vfprintf(stderr,f,a); va_end(a); }
+Image *g_img[64]; int g_nimg; char g_appdir[1024]; int tl_log_on = 1; /* not "g_log": GLib has a function of that name, and used this instead */
+void tl_logf(const char *f, ...){ if(!tl_log_on) return; va_list a; va_start(a,f); vfprintf(stderr,f,a); va_end(a); }
 #define die(...) do{ fprintf(stderr,"loader: " __VA_ARGS__); fputc('\n',stderr); exit(70);}while(0)
 struct mh { uint32_t magic, cpu, sub, type, ncmds, szcmds, flags, res; };
 struct lc { uint32_t cmd, size; };

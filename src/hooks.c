@@ -77,11 +77,13 @@ void tl_online(void){ if(set_log&&o_vlog) set_log(3,1); }
 /* ---- set-up ---- */
 static int done;
 #define H(im,sym,mine,orig) do{ void *f_=macho_sym(im,sym); if(!f_||!tl_hook(f_,mine,(void**)&orig)) fprintf(stderr,"smoothing: could not change %s\n",sym); else done++; }while(0)
+extern void fixes_hook(Image*),sounds_hook(Image*);
 void tl_hooks(Image *im){ if(getenv("TL2_NOHOOKS")) return;
     if(!strcmp(im->name,"libFreeImage.dylib")){ fi_clone=macho_sym(im,"_FreeImage_Clone"); fi_unload=macho_sym(im,"_FreeImage_Unload"); fi_acq=macho_sym(im,"_FreeImage_AcquireMemory"); fi_tell=macho_sym(im,"_FreeImage_TellMemory"); fi_size=macho_sym(im,"_FreeImage_GetDIBSize"); }
     if(strcmp(im->name,"Torchlight2")) return; G=im->base;
     struct { const char *n; uint32_t o; } chk[]={{"__ZN5CGame24updateViewportDimensionsEb",0x15ab9c4},{"__ZN5CGame17updateRenderScaleEv",0x15a75c4},{"__ZN9CWardrobe6updateEP10CInventoryb",0x2518b5c},{"__ZN10CCharacter14updateWardrobeEb",0x2b01a98},{"__ZN22CUIInventoryController15inputLogicEventE13EINPUT_EVENTSP17CEditorBaseObject",0x3c1407c}};
     for(int i=0;i<5;i++) if(macho_sym(im,chk[i].n)!=G+chk[i].o){ fprintf(stderr,"smoothing: a different version of the game, left as it is\n"); return; }
+    fixes_hook(im); sounds_hook(im);
     Image *og=0; for(int i=0;i<g_nimg;i++) if(!strcmp(g_img[i]->name,"libOgre.1.dylib")) og=g_img[i];
     if(og&&(vp_w=macho_sym(og,"__ZNK4Ogre8Viewport14getActualWidthEv"))&&(vp_h=macho_sym(og,"__ZNK4Ogre8Viewport15getActualHeightEv"))){
         H(og,"__ZN4Ogre17CompositorManager20setCompositorEnabledEPNS_8ViewportERKNSt3__112basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEEb",h_enable,o_enable); H(im,"__ZN5CGame17updateRenderScaleEv",h_scale,o_scale); }
